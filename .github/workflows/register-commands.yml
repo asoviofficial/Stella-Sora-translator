@@ -1,0 +1,22 @@
+name: register-commands
+
+"on":
+  workflow_dispatch:
+    inputs:
+      app_id:
+        description: "Discord Application ID"
+        required: true
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node register-commands.mjs
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          DISCORD_APP_ID: ${{ inputs.app_id }}
