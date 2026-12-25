@@ -1,5 +1,6 @@
 // 固有名詞辞書: 英語名/韓国語名/中国語名 -> 日本語名
-// Miraheze Stella Sora Wiki のキャラページと用語ページから build-names.mjs で生成。
+// Miraheze Stella Sora Wiki (https://stellasora.miraheze.org/) のキャラページと用語ページから build-names.mjs で生成。
+// 元データは CC BY-SA 4.0 (Creative Commons Attribution-ShareAlike 4.0 International)。
 // 巡遊者 44 名、NPC 1 名(名前データなし 128 名は除外)、用語 6 件。
 // 登録数: EN 53 / KR 58 / ZH 52
 export const NAMES_EN = {
@@ -54,7 +55,7 @@ export const NAMES_EN = {
  "Tilia": "ティリア",
  "Trekker": "巡遊者",
  "Trekkers": "巡遊者",
- "Tyrant": "魔王",
+ "Tyrant": "魔王さん",
  "Wraith": "レイス"
 };
 export const NAMES_KR = {
@@ -70,7 +71,7 @@ export const NAMES_KR = {
  "라루(이브)": "ラール（聖夜）",
  "레이센": "レイセン",
  "레이스": "レイス",
- "마왕": "魔王",
+ "마왕": "魔王さん",
  "미네르바": "ミネルバ",
  "미스티": "ミスティ",
  "베스티나": "ベスティナ",
@@ -168,6 +169,6 @@ export const NAMES_ZH = {
  "赤霞": "チーシア",
  "雾语": "ミスティ",
  "风影": "レイス",
- "魔王": "魔王",
+ "魔王": "魔王さん",
  "鸢尾": "アヤメ"
 };
