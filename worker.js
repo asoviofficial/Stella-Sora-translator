@@ -252,7 +252,7 @@ export function extractMedia(status) {
   return { images: images.slice(0, 4), videos };
 }
 
-async function fetchTweetTranslation(statusId) {
+async function fetchTweetTranslationFx(statusId) {
   const resp = await fetch(`https://api.fxtwitter.com/2/status/${statusId}?lang=ja`, {
     headers: { "User-Agent": "stella-sora-translator/1.0" },
   });
@@ -287,6 +287,85 @@ async function fetchTweetTranslation(statusId) {
     url: status.url || `https://x.com/${handle}/status/${statusId}`,
     media: extractMedia(status),
   };
+}
+
+// 公式oEmbed(publish.x.com)から本文だけを取り出す予備ルート。
+// FxEmbedが落ちてもテキスト翻訳は続けられる。メディア・引用・投票は取れない。
+export function parseOEmbed(data) {
+  const html = (data && data.html) || "";
+  const m =
+    html.match(/<p\b[^>]*\blang="([^"]+)"[^>]*>([\s\S]*?)<\/p>/i) ||
+    html.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
+  if (!m) return null;
+  const lang = m.length === 3 ? m[1].toLowerCase() : "";
+  const inner = m.length === 3 ? m[2] : m[1];
+  const text = inner
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, "$1")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\bpic\.twitter\.com\/\S+/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&amp;/g, "&")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+  if (!text) return null;
+  const authorUrl = ((data && data.author_url) || "").replace(/\/+$/, "");
+  const handle = authorUrl ? authorUrl.split("/").pop() : "";
+  return { text, lang, handle, url: (data && data.url) || "" };
+}
+
+async function fetchTweetTranslationOEmbed(statusId, handleHint = "") {
+  const target = `https://x.com/${handleHint || "i"}/status/${statusId}`;
+  const resp = await fetch(
+    `https://publish.x.com/oembed?omit_script=true&url=${encodeURIComponent(target)}`,
+    { headers: { "User-Agent": "stella-sora-translator/1.0" } }
+  );
+  if (!resp.ok) return null;
+  const parsed = parseOEmbed(await resp.json().catch(() => null));
+  if (!parsed || parsed.lang === "ja") return null;
+  const original = parsed.text;
+  // URL・ハッシュタグ・メンションだけの投稿は訳すものがない
+  if (!original.replace(KEEP_RE, "").replace(/[\s\p{P}\p{S}]/gu, "")) return null;
+  const [lang, map, pattern] =
+    parsed.lang === "ko" || /[\uac00-\ud7a3]/.test(original)
+      ? ["ko", NAMES_KR, PROTECT_KR_RE]
+      : parsed.lang.startsWith("zh")
+        ? ["zh-TW", NAMES_ZH, PROTECT_ZH_RE]
+        : ["en", NAMES_EN, PROTECT_EN_RE];
+  const translation = await translateProtected(original, lang, map, pattern);
+  if (!translation || translation === original) return null;
+  const handle = parsed.handle || handleHint || "";
+  return {
+    id: String(statusId),
+    handle,
+    text: translation,
+    quoteText: "",
+    url: parsed.url || `https://x.com/${handle}/status/${statusId}`,
+    media: { images: [], videos: [] },
+  };
+}
+
+async function fetchTweetTranslation(statusId, handleHint = "") {
+  // 通常はFxEmbed(メディア・引用・翻訳付き)。落ちたら公式oEmbedで本文だけでも訳す
+  try {
+    const result = await fetchTweetTranslationFx(statusId);
+    if (result) return result;
+  } catch {
+    // 予備ルートへ
+  }
+  try {
+    return await fetchTweetTranslationOEmbed(statusId, handleHint);
+  } catch {
+    return null;
+  }
 }
 
 const DISCORD_API = "https://discord.com/api/v10";
@@ -437,7 +516,7 @@ export async function buildTweetMessage(result) {
 export async function translateTextToMessage(text) {
   const tweet = [...text.matchAll(STATUS_RE)].filter((m) => !m[3])[0];
   if (tweet) {
-    const result = await fetchTweetTranslation(tweet[2]);
+    const result = await fetchTweetTranslation(tweet[2], tweet[1]);
     if (result) return buildTweetMessage(result);
     return {
       content: "投稿は見つけたけど翻訳できなかったよ（日本語の投稿か、取得に失敗したかも）",
@@ -601,8 +680,8 @@ export async function runOnce(env) {
       }
 
       let replied = false;
-      for (const [, , statusId] of tweetLinks) {
-        const result = await fetchTweetTranslation(statusId);
+      for (const [, handle, statusId] of tweetLinks) {
+        const result = await fetchTweetTranslation(statusId, handle);
         if (!result) continue;
         if (onlyHandles && !onlyHandles.has(result.handle.toLowerCase())) continue;
         const built = await buildTweetMessage(result);
